@@ -1,3 +1,5 @@
+import collections
+
 import regex as re
 import time
 import os
@@ -52,8 +54,6 @@ def find_chunk_boundaries(
 
     # Make sure all boundaries are unique, but might be fewer than desired_num_chunks
     return sorted(set(chunk_boundaries))
-
-
 def pretokenize_chunk(start, end, input_path, special_tokens):
     freq = {}
     PAT = r"""'(?:[sdmt]|ll|ve|re)| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+"""
@@ -80,8 +80,8 @@ def train_bpe_tokenizer(
     ### initialize vocabulary
     vocab = {i: x.encode("utf-8") for i, x in enumerate(special_tokens)}
     vocab.update({i+len(special_tokens): bytes([i]) for i in range(256)})
-    len_vocab = len(vocab)
-    print("Initial vocabulary size", len_vocab)
+    next_id = len(vocab)
+    print("Initial vocabulary size", next_id)
 
     ### pre tokenization
     #### multiprocessing
@@ -90,98 +90,86 @@ def train_bpe_tokenizer(
             f, num_processes*100, "<|endoftext|>".encode("utf-8"))
 
     pool = multiprocessing.Pool(num_processes)
-    processes = [pool.apply_async(pretokenize_chunk, args=(start, end, input_path, special_tokens)) for start, end in zip(boundaries[:-1], boundaries[1:])]
-    freq = {}
-    for p in processes:
+    # async_apply enable concurrent execution.
+    tasks = [pool.apply_async(pretokenize_chunk, args=(start, end, input_path, special_tokens)) for start, end in zip(boundaries[:-1], boundaries[1:])]
+    cnt_freq = collections.defaultdict(int)
+    for p in tasks:
         freq_chunk = p.get()
         for s in freq_chunk:
-            freq[s] = freq.get(s, 0) + freq_chunk[s]
+            cnt_freq[s] += freq_chunk[s]
     print("Pre-tokenization finished.")
 
-
     ### count frequency of every successive pair of bytes
-    cnt_bytes_pairs = {}
+    # relationship between pair -> word -> [index in word]
+    # and store byte_pair cnt
+    cnt_bytes_pairs = collections.defaultdict(int)
     appear_bytes_pairs = {}
-    for s in freq:
+    for s, freq in cnt_freq.items():
         if len(s) == 1:
             continue # nothing to merge
-        bytes_pair_to_index = {}
-        for j in range(len(s)-1):
-            bytes_pair = (s[j], s[j+1])
-            bytes_pair_to_index[bytes_pair] = bytes_pair_to_index.get(bytes_pair, []) + [j]
+        bytes_pair_to_index = collections.defaultdict(list)
+        for i in range(len(s)-1):
+            bytes_pair = (s[i], s[i+1])
+            bytes_pair_to_index[bytes_pair] += [i]
         for bytes_pair in bytes_pair_to_index:
-            cnt_bytes_pairs[bytes_pair] = cnt_bytes_pairs.get(bytes_pair, 0) + freq[s]*len(bytes_pair_to_index[bytes_pair])
+            cnt_bytes_pairs[bytes_pair] += freq*len(bytes_pair_to_index[bytes_pair])
             appear_bytes_pairs[bytes_pair] = {**appear_bytes_pairs.get(bytes_pair, {}), **{s: bytes_pair_to_index[bytes_pair]}}
-
-    print("Count frequency of every pair finished.")
 
     ### merge
     merges = []
 
-    while len_vocab < vocab_size:
+    while next_id < vocab_size:
 
-        if len_vocab % 100 == 0:
-            print(f"Vocab size {len_vocab}")
-        
         if len(cnt_bytes_pairs) == 0:
             break
-        
-        # print(cnt_bytes_pairs)
-        # print(appear_bytes_pairs)
 
         ### find the pair with largest frequency
         merged_pair = max(cnt_bytes_pairs, key=lambda k: (cnt_bytes_pairs[k], k))
         if cnt_bytes_pairs[merged_pair] <= 0:
             break
         merges.append(merged_pair)
-        vocab[len_vocab] = merged_pair[0]+merged_pair[1]
-        len_vocab += 1
-        # print("Merge", merged_pair)
+        vocab[next_id] = merged_pair[0]+merged_pair[1]
+        next_id += 1
 
-        
         bytes_to_be_merged = appear_bytes_pairs[merged_pair].copy()
         for s in bytes_to_be_merged:
-
-            ### update word-freq dict
-            j = 0
+            ### update word-cnt_freq dict
+            i = 0
             s_new = []
-            while j <= len(s)-2:
-                # print((curr[j], curr[j+1]))
-                if (s[j], s[j+1]) == merged_pair: ## merge! 
-                    s_new.append(s[j]+s[j+1])
-                    j += 2
+            while i < len(s) - 1:
+                if (s[i], s[i+1]) == merged_pair: ## merge!
+                    s_new.append(s[i]+s[i+1])
+                    i += 2
                 else:
-                    s_new.append(s[j])
-                    j += 1
-            if j == len(s)-1:
-                s_new.append(s[j])
+                    s_new.append(s[i])
+                    i += 1
+            if i == len(s)-1:
+                s_new.append(s[i])
             s_new = tuple(s_new)
 
-            freq[s_new] = freq.get(s_new, 0) + freq[s]
-            # print(s, s_new)
-            # print(s, indices, merged_pair)
+            cnt_freq[s_new] += cnt_freq[s]
             
-            ### update pair-appearance/freq dict
+            ### update pair-appearance/cnt_freq dict
             # delete all pairs in `s`
-            for j in range(len(s)-1):
-                bytes_pair = (s[j], s[j+1])
+            for i in range(len(s)-1):
+                bytes_pair = (s[i], s[i+1])
                 if s in appear_bytes_pairs[bytes_pair]:
+                    # delete the {word: [idx, idx...]} for pair.
                     del appear_bytes_pairs[bytes_pair][s]
-                cnt_bytes_pairs[bytes_pair] -= freq[s]
+                cnt_bytes_pairs[bytes_pair] -= cnt_freq[s]
 
             # add all pairs in `s_new`
-            bytes_pair_to_index = {}
-            for j in range(len(s_new)-1):
-                bytes_pair = (s_new[j], s_new[j+1])
-                bytes_pair_to_index[bytes_pair] = bytes_pair_to_index.get(bytes_pair, []) + [j]
+            bytes_pair_to_index = collections.defaultdict(list)
+            for i in range(len(s_new)-1):
+                bytes_pair = (s_new[i], s_new[i+1])
+                bytes_pair_to_index[bytes_pair] += [i]
             for bytes_pair in bytes_pair_to_index:
-                cnt_bytes_pairs[bytes_pair] = cnt_bytes_pairs.get(bytes_pair, 0) + freq[s_new]*len(bytes_pair_to_index[bytes_pair])
+                cnt_bytes_pairs[bytes_pair] += cnt_freq[s_new]*len(bytes_pair_to_index[bytes_pair])
                 appear_bytes_pairs[bytes_pair] = {**appear_bytes_pairs.get(bytes_pair, {}), **{s_new: bytes_pair_to_index[bytes_pair]}}
 
-            del freq[s]
+            del cnt_freq[s]
 
-        # print(freq)
         del cnt_bytes_pairs[merged_pair]
 
-    print("Final vocabulary size", len_vocab)
+    print("Final vocabulary size", next_id)
     return vocab, merges
