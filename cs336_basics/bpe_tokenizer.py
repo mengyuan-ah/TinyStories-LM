@@ -173,3 +173,6 @@ def train_bpe_tokenizer(
 
     print("Final vocabulary size", next_id)
     return vocab, merges
+
+if __name__ == "__main__":
+    vocab, merges = train_bpe_tokenizer("data/TinyStoriesV2-GPT4-valid.txt", 10000,  ["<|endoftext|>"])
