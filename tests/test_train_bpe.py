@@ -1,5 +1,7 @@
 import json
 import time
+import os
+import logging
 
 from .adapters import run_train_bpe
 from .common import FIXTURES_PATH, gpt2_bytes_to_unicode
@@ -21,6 +23,7 @@ def test_train_bpe_speed():
         special_tokens=["<|endoftext|>"],
     )
     end_time = time.time()
+    logging.info(f"{end_time - start_time}") # 0.7971680164337158 with 8 cores cpu multiprocessing.
     assert end_time - start_time < 1.5
 
 
