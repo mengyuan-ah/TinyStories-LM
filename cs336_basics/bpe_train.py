@@ -113,6 +113,7 @@ def train_bpe_tokenizer(
             bytes_pair_to_index[bytes_pair] += [i]
         for bytes_pair in bytes_pair_to_index:
             cnt_bytes_pairs[bytes_pair] += freq*len(bytes_pair_to_index[bytes_pair])
+            # it doesn't really necessary to have the bytes_pair_to_index[bytes_pair] dict. Just bytes_pair -> list of words is enough.
             appear_bytes_pairs[bytes_pair] = {**appear_bytes_pairs.get(bytes_pair, {}), **{s: bytes_pair_to_index[bytes_pair]}}
 
     ### merge
