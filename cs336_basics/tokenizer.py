@@ -58,23 +58,21 @@ class tokenizer():
         if len(self.special_tokens) > 0:
             special_tokens_reorder = sorted(self.special_tokens, key=len, reverse=True)
             special_token_pat = "(" + "|".join([token.replace("|", "\\|") for token in special_tokens_reorder]) + ")"
-            # print("special_token_pat", special_token_pat)
             text_split_special_token = re.split(special_token_pat, text)
-            # print("text after split by special tokens", text_split_special_token)
         else:
             text_split_special_token = [text]
 
         return text_split_special_token
 
     def _apply_merges_to_pre_token(self, pre_token: bytes) -> tuple[bytes]:
-
+        # curr = [b'h', b'e', b'l', b'l', b'o']
         curr = tuple([bytes([i]) for i in pre_token])
-        new = []
+        # follow the merge pair order, for each merge pair, check if current pre_token should apply the merge.
+        # then copy over the checked pre_token to curr.
         for merge_pair in self.merges:
-
+            new = []
             j = 0
-            while j <= len(curr) - 2:
-                # print((curr[j], curr[j+1]))
+            while j < len(curr) - 1:
                 if (curr[j], curr[j + 1]) == merge_pair:  ## merge!
                     new.append(curr[j] + curr[j + 1])
                     j += 2
@@ -85,14 +83,10 @@ class tokenizer():
                 new.append(curr[j])
 
             curr = tuple(new)
-            new = []
 
             if len(curr) == 1:  ## nothing to merge
                 break
 
-        # print("Input", pre_token)
-        # print("Output", curr)
-        # print()
         return curr
 
     def encode(self, text: str) -> list[int]:
@@ -109,12 +103,13 @@ class tokenizer():
             if text_i in self.special_tokens_set:  ## it is a special token
                 encode_ids.append(self._bytes_to_id_dict.get(text_i.encode("utf-8")))
             else:
+                # for each pre-token, applied the merge until no further merge exist.
                 for s in re.finditer(PAT, text_i):  ## pre-token
+                    # pre_token = b'hello'
                     pre_token = s.group(0).encode("utf-8")
                     merged_pre_token = self._apply_merges_to_pre_token(pre_token)
                     for b in merged_pre_token:
                         encode_ids.append(self._bytes_to_id_dict.get(b))
-
         return encode_ids
 
     def encode_iterable(self, iterable: Iterable[str]) -> Iterator[int]:
