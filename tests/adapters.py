@@ -87,7 +87,13 @@ def run_swiglu(
     # swiglu.w1.weight.data = w1_weight
     # swiglu.w2.weight.data = w2_weight
     # swiglu.w3.weight.data = w3_weight
-    raise NotImplementedError
+
+    swiglu_net = model.positionwise_feedforward(d_model=d_model, d_ff=d_ff)
+    swiglu_net.w1.weight.data = w1_weight
+    swiglu_net.w2.weight.data = w2_weight
+    swiglu_net.w3.weight.data = w3_weight
+
+    return swiglu_net.forward(in_features)
 
 
 def run_scaled_dot_product_attention(
@@ -204,8 +210,8 @@ def run_rope(
     Returns:
         Float[Tensor, " ... sequence_length d_k"]: Tensor with RoPEd input.
     """
-    raise NotImplementedError
-
+    rope_net = model.RotaryPositionalEmbedding(d_k=d_k, theta=theta, max_seq_len=max_seq_len)
+    return rope_net.forward(in_query_or_key, token_positions)
 
 def run_transformer_block(
     d_model: int,

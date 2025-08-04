@@ -87,9 +87,14 @@ class rmsnorm(nn.Module):
         x = x.to(torch.float32)
 
         rms = torch.sqrt(
-            torch.pow(x, 2).sum(dim=2, keepdim=True) / self.d_model + self.eps)  # (batch_size, sequence_length, 1)
+            torch.pow(x, 2).sum(dim=2, keepdim=True) / self.d_model + self.eps)  # (batch_size, sequence_length, 1) keepdim to keep the dimension for next line to broadcast.
+        
+        # this is the core of rmsnorm.
+        # rearrange(self.weight, "d_model -> 1 1 d_model") is to make the weight tensor to have the same shape as the input tensor.
+        # normalizes the input and then applies learnable scaling, which helps with training stability.
         result = x / rms * rearrange(self.weight, "d_model -> 1 1 d_model")
 
+        # shape: (batch_size, sequence_length, d_model)
         return result.to(in_dtype)
 
 
@@ -112,11 +117,12 @@ class positionwise_feedforward(nn.Module):
         """
 
         def SiLU(x):
+            # output shape: (batch_size, sequence_length, d_ff)
             return x * torch.sigmoid(x)
 
-        output_1 = SiLU(self.w1(x))
-        output_3 = self.w3(x)
-        output_final = self.w2(output_1 * output_3)
+        output_1 = SiLU(self.w1.forward(x))
+        output_3 = self.w3.forward(x)
+        output_final = self.w2.forward(output_1 * output_3)
         return output_final
 
 
@@ -136,15 +142,19 @@ class RotaryPositionalEmbedding(nn.Module):
         self.d_k = d_k
 
         # i: token position; k: embedding index
+        # create a outer product of token position and embedding index
+        # shape: (max_seq_len, d_k/2)
         angle = einsum(torch.arange(max_seq_len), 1 / torch.pow(theta, (torch.arange(d_k / 2)) * 2 / d_k),
                        "token_id, embed_id -> token_id embed_id")
-        # print(angle)
+
+        if device:
+            angle = angle.to(device)
+        
+        # register buffer moves the tensors to the same device as the model and exclude them from model's training parameters.
+        # persistent=False will not save the data when calling model.save() as they can be recomputed.
         self.register_buffer("sin", torch.sin(angle), persistent=False)
         self.register_buffer("cos", torch.cos(angle), persistent=False)
 
-        if device:
-            self.sin = self.sin.to(device)
-            self.cos = self.cos.to(device)
 
     def forward(self, x: torch.Tensor, token_positions: torch.Tensor) -> torch.Tensor:
         """
