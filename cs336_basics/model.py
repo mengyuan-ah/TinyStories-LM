@@ -161,23 +161,28 @@ class RotaryPositionalEmbedding(nn.Module):
         x dim (..., seq_len, d_k)
         token_positions (..., seq_len)
         """
-        seq_len = token_positions.shape[-1]
-
-        ## dim: (..., seq_len, d_k/2)
-        sin_slice = self.sin[token_positions, :]
-        cos_slice = self.cos[token_positions, :]
-        # print(sin_slice.shape)
-
-        ## construct rotation matrix: (..., seq_len, d_k, d_k)
-        # fill diagonal with cos
-        rotation = torch.diag_embed(torch.repeat_interleave(cos_slice, 2, dim=-1))
-        # fill upper diagonal with -sin
-        rotation[..., torch.arange(0, self.d_k, 2), torch.arange(1, self.d_k, 2)] = -sin_slice
-        # fill lower diagonal with sin
-        rotation[..., torch.arange(1, self.d_k, 2), torch.arange(0, self.d_k, 2)] = sin_slice
-        # print(rotation.shape)
-
-        return einsum(rotation, x, "... seq_len d_k_out d_k_in, ... seq_len d_k_in -> ... seq_len d_k_out")
+        # Get sin and cos values for the token positions
+        sin_slice = self.sin[token_positions, :]  # (..., seq_len, d_k/2)
+        cos_slice = self.cos[token_positions, :]  # (..., seq_len, d_k/2)
+        
+        # Reshape input to separate pairs of dimensions using einops
+        # x: (..., seq_len, d_k) -> (..., seq_len, d_k/2, 2)
+        x_reshaped = rearrange(x, "... seq_len (pairs dim) -> ... seq_len pairs dim", dim=2)
+        
+        # Apply 2x2 rotations directly to each pair
+        # Extract the two elements of each pair
+        x_even = x_reshaped[..., 0]  # (..., seq_len, d_k/2) - even indices
+        x_odd = x_reshaped[..., 1]   # (..., seq_len, d_k/2) - odd indices
+        
+        # Apply rotation formulas directly
+        rotated_even = cos_slice * x_even - sin_slice * x_odd
+        rotated_odd = sin_slice * x_even + cos_slice * x_odd
+        
+        # Stack back into pairs and reshape to original shape using einops
+        rotated_pairs = torch.stack([rotated_even, rotated_odd], dim=-1)  # (..., seq_len, d_k/2, 2)
+        result = rearrange(rotated_pairs, "... seq_len pairs dim -> ... seq_len (pairs dim)", dim=2)
+        
+        return result
 
 
 def softmax(x: torch.Tensor, dim: int):
