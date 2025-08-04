@@ -179,6 +179,8 @@ class RotaryPositionalEmbedding(nn.Module):
         rotated_odd = sin_slice * x_even + cos_slice * x_odd
         
         # Stack back into pairs and reshape to original shape using einops
+        # dim = -1: add the new dimension at the very end
+        # this just reverse the x_reshaped
         rotated_pairs = torch.stack([rotated_even, rotated_odd], dim=-1)  # (..., seq_len, d_k/2, 2)
         result = rearrange(rotated_pairs, "... seq_len pairs dim -> ... seq_len (pairs dim)", dim=2)
         
@@ -186,6 +188,8 @@ class RotaryPositionalEmbedding(nn.Module):
 
 
 def softmax(x: torch.Tensor, dim: int):
+    # get the max value on dimension 1. 
+    # for numerical stability purpose.
     max_v = torch.max(x, dim=dim, keepdim=True).values
     num = torch.exp(x - max_v)
     den = torch.sum(num, dim=dim, keepdim=True)
@@ -248,9 +252,9 @@ class MultiHeadSelfAttention(nn.Module):
         """
 
         ## compute the key, value, and query projections
-        Q = self.q_proj(x)
-        K = self.k_proj(x)
-        V = self.v_proj(x)
+        Q = self.q_proj.forward(x)
+        K = self.k_proj.forward(x)
+        V = self.v_proj.forward(x)
 
         ## rearrange
         Q_heads = rearrange(Q, "... seq_len (num_heads d_k) -> ... num_heads seq_len d_k", num_heads=self.num_heads,
