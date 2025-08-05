@@ -13,6 +13,7 @@ from cs336_basics.bpe_train import train_bpe_tokenizer
 from cs336_basics.tokenizer import tokenizer
 from cs336_basics import model
 from cs336_basics import loss
+from cs336_basics import optimizer
 
 
 def run_linear(
@@ -527,7 +528,7 @@ def get_adamw_cls() -> Any:
     """
     Returns a torch.optim.Optimizer that implements AdamW.
     """
-    raise NotImplementedError
+    return optimizer.AdamW
 
 
 def run_get_lr_cosine_schedule(
