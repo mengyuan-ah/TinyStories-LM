@@ -256,7 +256,7 @@ class MultiHeadSelfAttention(nn.Module):
         K = self.k_proj.forward(x)
         V = self.v_proj.forward(x)
 
-        ## rearrange
+        ## rearrange to separate num_heads
         Q_heads = rearrange(Q, "... seq_len (num_heads d_k) -> ... num_heads seq_len d_k", num_heads=self.num_heads,
                             d_k=self.d_k)
         K_heads = rearrange(K, "... seq_len (num_heads d_k) -> ... num_heads seq_len d_k", num_heads=self.num_heads,
@@ -272,6 +272,10 @@ class MultiHeadSelfAttention(nn.Module):
         ## create causal mask
         seq_len_q = Q.shape[-2]
         seq_len_k = K.shape[-2]
+        # torch.ones creates a True matrix
+        # diagonal = 1 meaning exclude main diagnal
+        # torch.triu extracts the upper triangular 
+        # ~ bitwise not so bottom part matrix are True for masking.
         causal_mask = ~torch.triu(torch.ones((seq_len_q, seq_len_k), dtype=torch.bool), diagonal=1)
 
         ## apply attention function
@@ -319,10 +323,10 @@ class TransformerBlock(nn.Module):
         token_positions = rearrange(torch.arange(seq_len), "seq_len -> 1 1 seq_len")
 
         ## out_1 dim: (batch_size, seq_len, d_model)
-        out_1 = x + self.attn(self.ln1(x), token_positions)
+        out_1 = x + self.attn(self.ln1.forward(x), token_positions)
 
         ## out_2 dim: (batch_size, seq_len, d_model)
-        out_2 = out_1 + self.ffn(self.ln2(out_1))
+        out_2 = out_1 + self.ffn(self.ln2.forward(out_1))
 
         return out_2
 
@@ -351,8 +355,10 @@ class TransformerLM(nn.Module):
         self.ln_final = rmsnorm(d_model=d_model)
         self.lm_head = Linear(in_features=d_model, out_features=vocab_size)
 
+        # Pytorch container that allows to chain multiple layers together
         self.layers = nn.Sequential()
         for i in range(num_layers):
+            # f{i} is the name of the module
             self.layers.add_module(f"{i}", TransformerBlock(d_model, num_heads, d_ff, positional_embedding_layer=rope))
 
     def forward(self, x: torch.Tensor):

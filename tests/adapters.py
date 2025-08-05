@@ -12,6 +12,7 @@ from torch import Tensor
 from cs336_basics.bpe_train import train_bpe_tokenizer
 from cs336_basics.tokenizer import tokenizer
 from cs336_basics import model
+from cs336_basics import loss
 
 
 def run_linear(
@@ -298,7 +299,23 @@ def run_transformer_block(
         Float[Tensor, "batch sequence_length d_model"] Tensor with the output of
         running the Transformer block on the input features while using RoPE.
     """
-    raise NotImplementedError
+    # Create RoPE layer
+    rope = model.RotaryPositionalEmbedding(theta=theta, d_k=d_model//num_heads, max_seq_len=max_seq_len)
+    
+    # Create TransformerBlock with RoPE
+    transformer_block = model.TransformerBlock(
+        d_model=d_model, 
+        num_heads=num_heads, 
+        d_ff=d_ff, 
+        positional_embedding_layer=rope
+    )
+    
+    # Load weights into the transformer block
+    # Note: The weights dict keys match the state dict structure
+    transformer_block.load_state_dict(weights)
+    
+    # Run forward pass
+    return transformer_block(in_features)
 
 
 def run_transformer_lm(
@@ -380,7 +397,22 @@ def run_transformer_lm(
         Float[Tensor, "batch_size sequence_length vocab_size"]: Tensor with the predicted unnormalized
         next-word distribution for each token.
     """
-    raise NotImplementedError
+    transformer_lm = model.TransformerLM(
+        vocab_size=vocab_size,
+        context_length=context_length,
+        num_layers=num_layers,
+        d_model=d_model,
+        num_heads=num_heads,
+        d_ff=d_ff,
+        rope_theta=rope_theta
+    )
+    
+    # Load weights into the model
+    # The weights dict keys should match the state dict structure of TransformerLM
+    transformer_lm.load_state_dict(weights)
+    
+    # Run forward pass
+    return transformer_lm(in_indices)
 
 
 def run_rmsnorm(
@@ -476,7 +508,7 @@ def run_cross_entropy(
     Returns:
         Float[Tensor, ""]: The average cross-entropy loss across examples.
     """
-    raise NotImplementedError
+    return loss.cross_entropy_loss(inputs, targets)
 
 
 def run_gradient_clipping(parameters: Iterable[torch.nn.Parameter], max_l2_norm: float) -> None:
