@@ -76,3 +76,36 @@ def learning_rate_cosine_schedule(t: int, lr_max: float, lr_min: float, warmup_i
         return lr_min + (1 + math.cos( (t - warmup_iters) / (cosine_cycle_iters - warmup_iters) * math.pi )) * (lr_max - lr_min) / 2
     else:
         return lr_min
+
+def gradient_clipping(params: Iterable[torch.nn.Parameter], max_l2_norm: float, eps=1e-6):
+    """
+    A function to scale down gradient if its l2 norm is larger than `max_l2_norm`
+    Input parameters:
+        params, list of parameters to apply gradient clipping on
+        max_l2_norm, float
+    """
+
+    # get total l2 norm
+    # make 0 a float explicitly instead of integer.
+    l2_norm = 0.
+    for p in params:
+        if p.grad is None:
+            continue
+        # compute squared L2 norm of p.grad and adds it to the total.
+        l2_norm += (torch.linalg.vector_norm(p.grad, ord=2).item()) ** 2
+    l2_norm = math.sqrt(l2_norm)
+
+    # no clipping
+    if l2_norm <= max_l2_norm:
+        return
+    
+    # clipping
+    # we are clipping on ALL params not per param grads.
+    # Otherwise we are changing the alter the direction of the final update b/c you change the contribution percentage of each param. 
+    factor = max_l2_norm / (l2_norm + eps)
+    for p in params:
+        if p.grad is None:
+            continue
+        p.grad = p.grad * factor
+    
+    return 
