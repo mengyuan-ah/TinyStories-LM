@@ -6,8 +6,6 @@ import regex as re
 import numpy as np
 import pickle
 import time
-import boto3
-
 
 class tokenizer():
 
@@ -130,7 +128,7 @@ class tokenizer():
         return b"".join(bytes_seq).decode("utf-8", errors='replace')
 
 
-if __name__ == "__main__":
+# if __name__ == "__main__":
 
     # tokenizer_bpe = tokenizer(
     #     vocab={0: b' ', 1: b'a', 2: b'c', 3: b'e', 4: b'h', 5: b't', 6: b'th', 7: b' c', 8: b' a', 9: b'the', 10: b' at'},
@@ -147,41 +145,41 @@ if __name__ == "__main__":
     # output_text = tokenizer_bpe.decode(ids=encode_ids)
     # print(input_text == output_text)
 
-    bpe_train_path = "/home/ec2-user/bpe-tokenizer/"
-    tokenizer_bpe = tokenizer.from_files(
-        vocab_filepath=f'{bpe_train_path}vocab.json',
-        merges_filepath=f'{bpe_train_path}merges.txt',
-        special_tokens=["<|endoftext|>"]
-    )
+    # bpe_train_path = "/home/ec2-user/bpe-tokenizer/"
+    # tokenizer_bpe = tokenizer.from_files(
+    #     vocab_filepath=f'{bpe_train_path}vocab.json',
+    #     merges_filepath=f'{bpe_train_path}merges.txt',
+    #     special_tokens=["<|endoftext|>"]
+    # )
 
-    for dataset in ["valid", "train"]:
-        input_text_path = f"/home/ec2-user/data/TinyStoriesV2-GPT4-{dataset}.txt"
-        # with open(input_text_path, 'r') as file:
-        #     input_text = file.read()
-        # print(f"Text read from {input_text_path}")
-        file = open(input_text_path, 'r')
+    # for dataset in ["valid", "train"]:
+    #     input_text_path = f"/home/ec2-user/data/TinyStoriesV2-GPT4-{dataset}.txt"
+    #     # with open(input_text_path, 'r') as file:
+    #     #     input_text = file.read()
+    #     # print(f"Text read from {input_text_path}")
+    #     file = open(input_text_path, 'r')
 
-        start = time.time()
-        # encode_ids = tokenizer_bpe.encode(input_text)
-        encode_ids_iterator = tokenizer_bpe.encode_iterable(file)
-        encode_ids = []
-        for id in encode_ids_iterator:
-            encode_ids.append(id)
-        encode_ids_np = np.array(encode_ids, dtype=np.uint16)
-        print("Token count", encode_ids_np.shape[0])
+    #     start = time.time()
+    #     # encode_ids = tokenizer_bpe.encode(input_text)
+    #     encode_ids_iterator = tokenizer_bpe.encode_iterable(file)
+    #     encode_ids = []
+    #     for id in encode_ids_iterator:
+    #         encode_ids.append(id)
+    #     encode_ids_np = np.array(encode_ids, dtype=np.uint16)
+    #     print("Token count", encode_ids_np.shape[0])
 
-        output_filename = f"/home/ec2-user/data/TinyStoriesV2-GPT4-{dataset}-encoded-iterable.npy"
-        np.save(output_filename, encode_ids_np)
-        end = time.time()
+    #     output_filename = f"/home/ec2-user/data/TinyStoriesV2-GPT4-{dataset}-encoded-iterable.npy"
+    #     np.save(output_filename, encode_ids_np)
+    #     end = time.time()
 
-        print("Total time taken", end - start)
+    #     print("Total time taken", end - start)
 
-    # with open(output_filename, 'wb') as file:
-    #     pickle.dump(encode_ids_np, file)
+    # # with open(output_filename, 'wb') as file:
+    # #     pickle.dump(encode_ids_np, file)
 
-    ### upload datasets onto s3
-    s3 = boto3.client('s3')
-    BUCKET_NAME = "llm-cs336"
-    for dataset in ["valid", "train"]:
-        filename = f"/home/ec2-user/data/TinyStoriesV2-GPT4-{dataset}-encoded-iterable.npy"
-        s3.upload_file(filename, BUCKET_NAME, f"data/TinyStoriesV2-GPT4-{dataset}-encoded-iterable.npy")
+    # ### upload datasets onto s3
+    # s3 = boto3.client('s3')
+    # BUCKET_NAME = "llm-cs336"
+    # for dataset in ["valid", "train"]:
+    #     filename = f"/home/ec2-user/data/TinyStoriesV2-GPT4-{dataset}-encoded-iterable.npy"
+    #     s3.upload_file(filename, BUCKET_NAME, f"data/TinyStoriesV2-GPT4-{dataset}-encoded-iterable.npy")

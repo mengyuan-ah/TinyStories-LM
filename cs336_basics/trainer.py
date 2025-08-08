@@ -6,12 +6,15 @@ import os
 import json
 import shutil
 import time
-from datasets import load_dataset
-from cs336_basics.loss import cross_entropy_loss
+
 from cs336_basics.model import TransformerLM
+from cs336_basics.optimizer import AdamW, learning_rate_cosine_schedule
+from cs336_basics.loss import cross_entropy_loss
 from cs336_basics.checkpoint import save_checkpoint
-from cs336_basics.optimizer import learning_rate_cosine_schedule
 from cs336_basics.data_loader import data_loading
+from cs336_basics.bpe_train import train_bpe_tokenizer
+from cs336_basics.tokenizer import tokenizer as Tokenizer
+from datasets import load_dataset
 
 class trainer():
     """
@@ -147,7 +150,7 @@ class trainer():
             for param_group in optimizer.param_groups:
                 param_group['lr'] = lr_i
 
-            optimizer_i.zero_grad()
+            optimizer.zero_grad()
             loss_step_i = 0.
             for _ in range(self.gradient_accumulation_steps):
                 train_x, train_y = self._get_train_batch()
@@ -163,7 +166,7 @@ class trainer():
             # Clip gradients before the optimizer step
             torch.nn.utils.clip_grad_norm_(model.parameters(), self.grad_clip_max_l2_norm)
             
-            optimizer_i.step()
+            optimizer.step()
             loss_step_i /= self.gradient_accumulation_steps # average loss per training batch
 
             if i % self.eval_every_steps == 0 or i == (self.n_steps-1):
@@ -312,7 +315,6 @@ if __name__ == "__main__":
 
     tokenizer = Tokenizer(vocab, merges, SPECIAL_TOKENS)
 
-
     # --- 5. Run the processing for both splits ---
     train_npy_file = "tinystories_train.npy"
     process_and_save_dataset(all_datasets['train'], train_npy_file, tokenizer)
@@ -331,6 +333,19 @@ if __name__ == "__main__":
         overwrite = True, 
         seed=101
     )
+
+    # print("--- RUNNING COMPILE TEST ---")
+    # run_version = "compile_test"
+    # # local_result_path = f"/workspace/train/{run_version}" # Use a workspace path
+    # local_result_path = f"./train/{run_version}"
+    # train_model(
+    #     config_path = "compile_test_config.json", # Use the new test config
+    #     train_data_path = "compile_test_train.npy",  # Use the generated test file
+    #     valid_data_path = "compile_test_valid.npy",  # Use the generated test file
+    #     result_path = local_result_path,
+    #     overwrite = True,
+    #     seed=101
+    # )
 
 # model:
 # vocab_size: int, context_length: int, num_layers: int, d_model: int, num_heads: int, d_ff: int, rope_theta: float

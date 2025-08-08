@@ -1,0 +1,2 @@
+
+Iteration 9, train loss 6.4134321212768555, valid loss 6.427715301513672, learning rate 0.0001, time taken 0.3
