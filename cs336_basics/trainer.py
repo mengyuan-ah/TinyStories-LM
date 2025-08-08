@@ -6,7 +6,7 @@ import os
 import json
 import shutil
 import time
-from from datasets import load_dataset
+from datasets import load_dataset
 
 class trainer():
     """
