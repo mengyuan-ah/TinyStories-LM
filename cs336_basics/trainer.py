@@ -276,24 +276,22 @@ def process_and_save_dataset(dataset, filename, tokenizer_instance):
     """Tokenizes, concatenates, saves, and returns the file path."""
     print(f"Processing dataset for '{filename}'...")
 
-    # 1. Define a helper function for .map()
-    def tokenize_function(example):
-        # Assumes the text is in a column named "text"
-        # The encode method should return a list of integer IDs 
-        ids = tokenizer_instance.encode(example["text"])
-        return {"input_ids": ids}
+    # Modify the helper function to process a batch of examples
+    def tokenize_function(examples): # Note: 'examples' is plural
+        # 'examples["text"]' is now a list of strings
+        return {"input_ids": [tokenizer_instance.encode(text) for text in examples["text"]]}
 
-    # 2. Pass the new function to .map()
     tokenized_dataset = dataset.map(
         tokenize_function,
-        batched=False, # Process one doc at a time
-        remove_columns=["text"]
+        batched=True,
+        batch_size=1000, # Process 1000 documents at a time
+        remove_columns=["text"],
+        num_proc=8 # You can and should combine this with multiprocessing
     )
 
     all_token_ids = np.concatenate(tokenized_dataset['input_ids'])
     print(f"Total number of tokens: {len(all_token_ids)}")
 
-    # The assignment recommends uint16 for the tokenized data [cite: 329, 330]
     print(f"Saving tokens to '{filename}' as uint16...")
     np.save(filename, all_token_ids.astype(np.uint16))
     print("Save complete.")
