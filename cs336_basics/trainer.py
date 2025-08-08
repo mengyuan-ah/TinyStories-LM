@@ -125,7 +125,7 @@ class trainer():
         log_str += f", learning rate {log_dict['lr']}"
         log_str += f", time taken {log_dict['time_taken']}"
         print(log_str)
-        with open(self.log_txt_path, "w") as file:
+        with open(self.log_txt_path, "a") as file:
             file.write(log_str+"\n")
 
     def train(self):
