@@ -276,9 +276,17 @@ def process_and_save_dataset(dataset, filename, tokenizer_instance):
     """Tokenizes, concatenates, saves, and returns the file path."""
     print(f"Processing dataset for '{filename}'...")
 
+    # 1. Define a helper function for .map()
+    def tokenize_function(example):
+        # Assumes the text is in a column named "text"
+        # The encode method should return a list of integer IDs 
+        ids = tokenizer_instance.encode(example["text"])
+        return {"input_ids": ids}
+
+    # 2. Pass the new function to .map()
     tokenized_dataset = dataset.map(
-        tokenizer_instance, 
-        batched=False, # Process one doc at a time for simplicity with the placeholder
+        tokenize_function,
+        batched=False, # Process one doc at a time
         remove_columns=["text"]
     )
 
