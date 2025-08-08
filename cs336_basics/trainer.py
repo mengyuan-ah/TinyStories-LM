@@ -6,6 +6,7 @@ import os
 import json
 import shutil
 import time
+from from datasets import load_dataset
 
 class trainer():
     """
@@ -125,12 +126,21 @@ class trainer():
         self.train_data = np.load(self.train_data_path, mmap_mode='r')
         self.valid_data = np.load(self.valid_data_path, mmap_mode='r')
 
+        # Initialize optimizer ONCE before the loop
+        optimizer = AdamW(model.parameters(), 
+                  lr=self.lr_scheduler_max, # Start with max LR
+                  betas=self.optim_betas, 
+                  weight_decay=self.optim_weight_decay, 
+                  eps=self.optim_eps)
+
         for i in range(self.n_steps):
             
             start = time.time()
             model.train()
+            # Update learning rate for the existing optimizer
             lr_i = self._get_learning_rate(i+1)
-            optimizer_i = AdamW(model.parameters(), lr=lr_i, betas=self.optim_betas, weight_decay=self.optim_weight_decay, eps=self.optim_eps)
+            for param_group in optimizer.param_groups:
+                param_group['lr'] = lr_i
 
             optimizer_i.zero_grad()
             loss_step_i = 0.
@@ -144,6 +154,10 @@ class trainer():
                 loss = cross_entropy_loss(preds=pred_y, targets=train_y)
                 loss.backward()
                 loss_step_i += loss.item()
+            
+            # Clip gradients before the optimizer step
+            torch.nn.utils.clip_grad_norm_(model.parameters(), self.grad_clip_max_l2_norm)
+            
             optimizer_i.step()
             loss_step_i /= self.gradient_accumulation_steps # average loss per training batch
 
@@ -171,7 +185,7 @@ class trainer():
                 "time_taken": round(end-start, 2)
             }
             self._log_metrics(log_dict)
-            save_checkpoint(model=model, optimizer=optimizer_i, iteration=i, out=os.path.join(self.ckpt_dir, f"checkpoint_{i}.ckpt"))
+            save_checkpoint(model=model, optimizer=optimizer, iteration=i, out=os.path.join(self.ckpt_dir, f"checkpoint_{i}.ckpt"))
 
         print("Training finished.")
         # commonly used for DL checkpoint file type
@@ -303,7 +317,7 @@ if __name__ == "__main__":
 
     ## model training happens here 
     run_version = "test_run_20250807"
-    local_result_path = f"/train/{run_version}"
+    local_result_path = f"/workspace/train/{run_version}"
     train_model(
         config_path = "model_base_config.json", 
         train_data_path = train_npy_file, 
