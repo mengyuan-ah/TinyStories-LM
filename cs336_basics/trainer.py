@@ -296,6 +296,38 @@ def process_and_save_dataset(dataset, filename, tokenizer_instance):
     np.save(filename, all_token_ids.astype(np.uint16))
     print("Save complete.")
 
+def save_tokenizer_data(vocab, merges, vocab_path, merges_path):
+    """Saves the vocabulary and merges to disk as JSON files."""
+    
+    # Prepare vocab for JSON (convert bytes to list of ints)
+    serializable_vocab = {int(k): list(v) for k, v in vocab.items()}
+    with open(vocab_path, 'w') as f:
+        json.dump(serializable_vocab, f, indent=2)
+    print(f"Vocabulary saved to {vocab_path}")
+
+    # Prepare merges for JSON
+    serializable_merges = [[list(p1), list(p2)] for p1, p2 in merges]
+    with open(merges_path, 'w') as f:
+        json.dump(serializable_merges, f, indent=2)
+    print(f"Merges saved to {merges_path}")
+
+def load_tokenizer_data(vocab_path, merges_path):
+    """Loads the vocabulary and merges from JSON files."""
+
+    # Load and convert vocab back to {int: bytes}
+    with open(vocab_path, 'r') as f:
+        serializable_vocab = json.load(f)
+    vocab = {int(k): bytes(v) for k, v in serializable_vocab.items()}
+    print(f"Vocabulary loaded from {vocab_path}")
+
+    # Load and convert merges back to list[tuple[bytes, bytes]]
+    with open(merges_path, 'r') as f:
+        serializable_merges = json.load(f)
+    merges = [tuple(map(bytes, pair)) for pair in serializable_merges]
+    print(f"Merges loaded from {merges_path}")
+
+    return vocab, merges
+
 if __name__ == "__main__":
 
     # --- 1. load dataset from huggingface
@@ -313,11 +345,24 @@ if __name__ == "__main__":
     SPECIAL_TOKENS = ["<|endoftext|>"]
 
     # --- 3. trian and get the vocab
-    vocab, merges = train_bpe_tokenizer(
-        input_path=train_text_path, 
-        vocab_size=VOCAB_SIZE,
-        special_tokens=SPECIAL_TOKENS   
-    )
+    VOCAB_PATH = "tinystories_vocab.json"
+    MERGES_PATH = "tinystories_merges.json"
+
+    # --- 3.1. Train or Load the Tokenizer ---
+    if not (os.path.exists(VOCAB_PATH) and os.path.exists(MERGES_PATH)):
+        print("Tokenizer files not found. Starting BPE training...")
+        # Path to the raw text file for training
+        train_text_path = all_datasets['train'].cache_files[0]['filename']
+        
+        vocab, merges = train_bpe_tokenizer(
+            input_path=train_text_path, 
+            vocab_size=VOCAB_SIZE,
+            special_tokens=SPECIAL_TOKENS
+        )
+        save_tokenizer_data(vocab, merges, VOCAB_PATH, MERGES_PATH)
+    else:
+        print("Loading existing tokenizer files...")
+        vocab, merges = load_tokenizer_data(VOCAB_PATH, MERGES_PATH)
 
     tokenizer = Tokenizer(vocab, merges, SPECIAL_TOKENS)
 
