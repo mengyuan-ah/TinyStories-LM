@@ -357,7 +357,8 @@ if __name__ == "__main__":
         vocab, merges = train_bpe_tokenizer(
             input_path=train_text_path, 
             vocab_size=VOCAB_SIZE,
-            special_tokens=SPECIAL_TOKENS
+            special_tokens=SPECIAL_TOKENS,
+            num_processes = 8,
         )
         save_tokenizer_data(vocab, merges, VOCAB_PATH, MERGES_PATH)
     else:
