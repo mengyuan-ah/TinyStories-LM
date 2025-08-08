@@ -4,7 +4,6 @@ import numpy as np
 import random
 import os
 import json
-import boto3
 import shutil
 import time
 
@@ -250,36 +249,69 @@ def train_model(config_path, train_data_path, valid_data_path, result_path, over
     )
     trainer_lm.train()
 
+# --- 4. Define the processing function ---
+def process_and_save_dataset(dataset, filename, tokenizer_instance):
+    """Tokenizes, concatenates, saves, and returns the file path."""
+    print(f"Processing dataset for '{filename}'...")
+
+    tokenized_dataset = dataset.map(
+        tokenizer_instance, 
+        batched=False, # Process one doc at a time for simplicity with the placeholder
+        remove_columns=["text"]
+    )
+
+    all_token_ids = np.concatenate(tokenized_dataset['input_ids'])
+    print(f"Total number of tokens: {len(all_token_ids)}")
+
+    # The assignment recommends uint16 for the tokenized data [cite: 329, 330]
+    print(f"Saving tokens to '{filename}' as uint16...")
+    np.save(filename, all_token_ids.astype(np.uint16))
+    print("Save complete.")
+
 if __name__ == "__main__":
 
-    s3 = boto3.client('s3')
+    # --- 1. load dataset from huggingface
+    repo_id = "roneneldan/TinyStories"
+    data_files = {
+        "train": "TinyStoriesV2-GPT4-train.txt",
+        "validation": "TinyStoriesV2-GPT4-valid.txt",
+    }
+    all_datasets = load_dataset(repo_id, data_files=data_files)
+    # The training function needs the raw text file, which datasets caches.
+    train_text_path = all_datasets['train'].cache_files[0]['filename']
 
-    ## download data from s3
-    download_dir = "/home/ec2-user/data_download"
-    BUCKET_NAME = "llm-cs336"
-    os.makedirs(download_dir, exist_ok=True)
-    for dataset in ["train", "valid"]:
-        s3_key = f"data/TinyStoriesV2-GPT4-{dataset}-encoded-iterable.npy"
-        local_path = f"{download_dir}/TinyStoriesV2-GPT4-{dataset}-encoded-iterable.npy"
-        s3.download_file(BUCKET_NAME, s3_key, local_path)
-        print(f"{s3_key} downloaded. ")
+    # --- 2. setting config
+    VOCAB_SIZE = 10000
+    SPECIAL_TOKENS = ["<|endoftext|>"]
 
+    # --- 3. trian and get the vocab
+    vocab, merges = train_bpe_tokenizer(
+        input_path=train_text_path, 
+        vocab_size=VOCAB_SIZE,
+        special_tokens=SPECIAL_TOKENS   
+    )
+
+    tokenizer = Tokenizer(vocab, merges, SPECIAL_TOKENS)
+
+
+    # --- 5. Run the processing for both splits ---
+    train_npy_file = "tinystories_train.npy"
+    process_and_save_dataset(all_datasets['train'], train_npy_file, tokenizer)
+
+    valid_npy_file = "tinystories_valid.npy"
+    process_and_save_dataset(all_datasets['validation'], valid_npy_file, tokenizer)
 
     ## model training happens here 
-    run_version = "test_run_20250622"
-    local_result_path = f"/home/ec2-user/model/{run_version}"
+    run_version = "test_run_20250807"
+    local_result_path = f"/train/{run_version}"
     train_model(
-        config_path = "/home/ec2-user/language_modeling-basics/cs336_basics/model_base_config.json", 
-        train_data_path = f"{download_dir}/TinyStoriesV2-GPT4-train-encoded-iterable.npy", 
-        valid_data_path = f"{download_dir}/TinyStoriesV2-GPT4-valid-encoded-iterable.npy", 
+        config_path = "model_base_config.json", 
+        train_data_path = train_npy_file, 
+        valid_data_path = valid_npy_file, 
         result_path = local_result_path, 
         overwrite = True, 
         seed=101
     )
-
-    ## upload results to s3
-    upload_dir(BUCKET_NAME, directory_path=local_result_path, s3_prefix=f"model/{run_version}")
-
 
 # model:
 # vocab_size: int, context_length: int, num_layers: int, d_model: int, num_heads: int, d_ff: int, rope_theta: float
