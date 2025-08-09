@@ -27,6 +27,9 @@ class tokenizer():
         # mapping bytes to id
         self._bytes_to_id_dict = {v: k for k, v in self.vocab.items()}
 
+        # caching, hopefully we can improve performance.
+        self.bpe_cache = {}
+
     @classmethod
     def from_files(cls, vocab_filepath: str, merges_filepath: str, special_tokens: Union[list[str], None] = None):
         """
@@ -63,10 +66,13 @@ class tokenizer():
         return text_split_special_token
 
     def _apply_merges_to_pre_token(self, pre_token: bytes) -> tuple[bytes]:
-        # curr = [b'h', b'e', b'l', b'l', b'o']
+        # Step 1: Check the cache first. If we've processed this pre_token before, return the stored result instantly.
+        if pre_token in self.bpe_cache:
+            return self.bpe_cache[pre_token]
+
+        # If not in cache, perform the expensive merge operation as before.
         curr = tuple([bytes([i]) for i in pre_token])
-        # follow the merge pair order, for each merge pair, check if current pre_token should apply the merge.
-        # then copy over the checked pre_token to curr.
+
         for merge_pair in self.merges:
             new = []
             j = 0
@@ -82,9 +88,11 @@ class tokenizer():
 
             curr = tuple(new)
 
-            if len(curr) == 1:  ## nothing to merge
+            if len(curr) == 1:  ## nothing left to merge
                 break
 
+        # Step 2: Before returning, store the final result in the cache for future use.
+        self.bpe_cache[pre_token] = curr
         return curr
 
     def encode(self, text: str) -> list[int]:
