@@ -286,7 +286,7 @@ def process_and_save_dataset(dataset, filename, tokenizer_instance):
         batched=True,
         batch_size=1000, # Process 1000 documents at a time
         remove_columns=["text"],
-        num_proc=64 # You can and should combine this with multiprocessing
+        num_proc=32 # You can and should combine this with multiprocessing
     )
 
     all_token_ids = np.concatenate(tokenized_dataset['input_ids'])
@@ -358,7 +358,7 @@ if __name__ == "__main__":
             input_path=train_text_path, 
             vocab_size=VOCAB_SIZE,
             special_tokens=SPECIAL_TOKENS,
-            num_processes = 64,
+            num_processes = 32,
         )
         save_tokenizer_data(vocab, merges, VOCAB_PATH, MERGES_PATH)
     else:
