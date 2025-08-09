@@ -273,28 +273,33 @@ def train_model(config_path, train_data_path, valid_data_path, result_path, over
 
 # --- 4. Define the processing function ---
 def process_and_save_dataset(dataset, filename, tokenizer_instance):
-    """Tokenizes, concatenates, saves, and returns the file path."""
-    print(f"Processing dataset for '{filename}'...")
+    """
+    Tokenizes and saves a dataset to a .npy file in a memory-efficient, streaming manner.
+    """
+    print(f"Processing and saving dataset to '{filename}'...")
 
-    # Modify the helper function to process a batch of examples
-    def tokenize_function(examples): # Note: 'examples' is plural
-        # 'examples["text"]' is now a list of strings
-        return {"input_ids": [tokenizer_instance.encode(text) for text in examples["text"]]}
+    # The assignment recommends using uint16 for the token IDs, which is appropriate
+    # [cite_start]for vocabularies up to 65,535 and saves disk space[cite: 329, 330].
+    dtype = np.uint16
 
-    tokenized_dataset = dataset.map(
-        tokenize_function,
-        batched=True,
-        batch_size=1000, # Process 1000 documents at a time
-        remove_columns=["text"],
-        num_proc=16 # You can and should combine this with multiprocessing
-    )
+    total_tokens = 0
 
-    all_token_ids = np.concatenate(tokenized_dataset['input_ids'])
-    print(f"Total number of tokens: {len(all_token_ids)}")
+    # Open the target file in binary write mode ('wb').
+    with open(filename, 'wb') as f:
+        # The Hugging Face dataset object is an iterable. This loop processes
+        # [cite_start]one document at a time, keeping memory usage low[cite: 992, 1005].
+        for example in dataset:
+            text = example['text']
+            # Encode the text from a single document.
+            token_ids = tokenizer_instance.encode(text)
 
-    print(f"Saving tokens to '{filename}' as uint16...")
-    np.save(filename, all_token_ids.astype(np.uint16))
-    print("Save complete.")
+            # Convert the list of token IDs to a NumPy array and append it directly
+            # to the binary file. .tofile() is highly efficient for this.
+            np.array(token_ids, dtype=dtype).tofile(f)
+
+            total_tokens += len(token_ids)
+
+    print(f"Save complete. Total tokens written: {total_tokens}")
 
 def save_tokenizer_data(vocab, merges, vocab_path, merges_path):
     """Saves the vocabulary and merges to disk as JSON files."""
