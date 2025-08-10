@@ -211,8 +211,9 @@ class trainer():
 
                     # Make sure to average by the actual number of batches processed
                     eval_loss_step_i /= self.n_eval_batches
-                    save_checkpoint(model=model, optimizer=optimizer, iteration=i,
-                                    out=os.path.join(self.ckpt_dir, f"checkpoint_{i}.ckpt"))
+                    if i % (self.eval_every_steps * 2) == 0:
+                        save_checkpoint(model=model, optimizer=optimizer, iteration=i,
+                                        out=os.path.join(self.ckpt_dir, f"checkpoint_{i}.ckpt"))
 
             end = time.time()
             log_dict = {
