@@ -211,6 +211,8 @@ class trainer():
 
                     # Make sure to average by the actual number of batches processed
                     eval_loss_step_i /= self.n_eval_batches
+                    save_checkpoint(model=model, optimizer=optimizer, iteration=i,
+                                    out=os.path.join(self.ckpt_dir, f"checkpoint_{i}.ckpt"))
 
             end = time.time()
             log_dict = {
@@ -221,7 +223,6 @@ class trainer():
                 "time_taken": round(end-start, 2)
             }
             self._log_metrics(log_dict)
-            save_checkpoint(model=model, optimizer=optimizer, iteration=i, out=os.path.join(self.ckpt_dir, f"checkpoint_{i}.ckpt"))
 
         print("Training finished.")
         # commonly used for DL checkpoint file type
