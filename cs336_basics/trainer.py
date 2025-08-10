@@ -192,17 +192,26 @@ class trainer():
                 model.eval()
                 with torch.no_grad():
                     eval_loss_step_i = 0.
-                    factor = 10 if i==(self.n_steps-1) else 1
-                    tot_eval_batches = self.n_eval_batches*factor
-                    for _ in range(tot_eval_batches):
-                        valid_x, valid_y = self._get_valid_batch()
-                        valid_x = valid_x.to(torch.long)
-                        valid_y = valid_y.to(torch.long)
+                    # Create an iterator for the validation data loader
+                    valid_iter = iter(valid_loader)
+                    # Loop for the specified number of evaluation batches
+                    for _ in range(self.n_eval_batches):
+                        try:
+                            valid_x, valid_y = next(valid_iter)
+                        except StopIteration:
+                            # If we run out of validation data, stop the eval loop
+                            break
+
+                            # Move the batch to the GPU
+                        valid_x, valid_y = valid_x.to(self.device), valid_y.to(self.device)
+
                         valid_pred_y = model(valid_x)
                         vloss = cross_entropy_loss(preds=valid_pred_y, targets=valid_y)
-                        eval_loss_step_i += vloss
-                    eval_loss_step_i /= tot_eval_batches # average loss per validation batch
-            
+                        eval_loss_step_i += vloss.item()
+
+                    # Make sure to average by the actual number of batches processed
+                    eval_loss_step_i /= self.n_eval_batches
+
             end = time.time()
             log_dict = {
                 "iter": i, 
