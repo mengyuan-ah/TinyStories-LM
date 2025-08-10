@@ -6,13 +6,13 @@ import os
 import json
 import shutil
 import time
-import subprocess
+from torch.utils.data import DataLoader
 
+from cs336_basics.memmapDataset import MemmapDataset
 from cs336_basics.model import TransformerLM
 from cs336_basics.optimizer import AdamW, learning_rate_cosine_schedule
 from cs336_basics.loss import cross_entropy_loss
 from cs336_basics.checkpoint import save_checkpoint
-from cs336_basics.data_loader import data_loading
 from cs336_basics.bpe_train import train_bpe_tokenizer
 from cs336_basics.tokenizer import tokenizer as Tokenizer
 from datasets import load_dataset
@@ -110,14 +110,14 @@ class trainer():
                                              warmup_iters=self.lr_scheduler_warmup_iters, 
                                              cosine_cycle_iters=self.lr_scheduler_cosine_cycle_iters)
     
-    def _get_train_batch(self):
-
-        return data_loading(self.train_data, batch_size=self.batch_size, context_length=self.context_length, device=self.device)
-    
-    def _get_valid_batch(self):
-
-        return data_loading(self.valid_data, batch_size=self.batch_size, context_length=self.context_length, device=self.device)
-    
+    # def _get_train_batch(self):
+    #
+    #     return data_loading(self.train_data, batch_size=self.batch_size, context_length=self.context_length, device=self.device)
+    #
+    # def _get_valid_batch(self):
+    #
+    #     return data_loading(self.valid_data, batch_size=self.batch_size, context_length=self.context_length, device=self.device)
+    #
     def _log_metrics(self, log_dict):
 
         log_str = f"\nIteration {log_dict['iter']}, train loss {log_dict['train_loss']}"
@@ -132,8 +132,19 @@ class trainer():
     def train(self):
         
         model = self.model
-        self.train_data = np.memmap(self.train_data_path, dtype=np.uint16, mode='r')
-        self.valid_data = np.memmap(self.valid_data_path, dtype=np.uint16, mode='r')
+        # Load the data arrays as before
+        train_data_array = np.memmap(self.train_data_path, dtype=np.uint16, mode='r')
+        valid_data_array = np.memmap(self.valid_data_path, dtype=np.uint16, mode='r')
+
+        # Create Dataset and DataLoader instances
+        train_dataset = MemmapDataset(train_data_array, self.context_length)
+        # Use num_workers > 0 to enable background data loading
+        # pin_memory=True helps speed up CPU-to-GPU data transfers
+        train_loader = DataLoader(train_dataset, batch_size=self.batch_size, num_workers=4, pin_memory=True,
+                                  shuffle=True)
+
+        valid_dataset = MemmapDataset(valid_data_array, self.context_length)
+        valid_loader = DataLoader(valid_dataset, batch_size=self.batch_size, num_workers=4, pin_memory=True)
 
         # Initialize optimizer ONCE before the loop
         optimizer = AdamW(model.parameters(), 
@@ -142,8 +153,10 @@ class trainer():
                   weight_decay=self.optim_weight_decay, 
                   eps=self.optim_eps)
 
+        # Create an iterator to endlessly cycle through the training data
+        train_iter = iter(train_loader)
+
         for i in range(self.n_steps):
-            
             start = time.time()
             model.train()
             # Update learning rate for the existing optimizer
@@ -154,11 +167,16 @@ class trainer():
             optimizer.zero_grad()
             loss_step_i = 0.
             for _ in range(self.gradient_accumulation_steps):
-                train_x, train_y = self._get_train_batch()
-                train_x = train_x.to(torch.long)
-                train_y = train_y.to(torch.long)
-                # print(train_x)
-                # print(train_y)
+                # Get the next batch from the background-loaded data
+                try:
+                    train_x, train_y = next(train_iter)
+                except StopIteration:
+                    # Restart the iterator if the epoch ends
+                    train_iter = iter(train_loader)
+                    train_x, train_y = next(train_iter)
+                # Move the batch to the GPU
+                train_x, train_y = train_x.to(self.device), train_y.to(self.device)
+
                 pred_y = model(train_x)
                 loss = cross_entropy_loss(preds=pred_y, targets=train_y)
                 loss.backward()
