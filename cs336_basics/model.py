@@ -276,7 +276,7 @@ class MultiHeadSelfAttention(nn.Module):
         # diagonal = 1 meaning exclude main diagnal
         # torch.triu extracts the upper triangular 
         # ~ bitwise not so bottom part matrix are True for masking.
-        causal_mask = ~torch.triu(torch.ones((seq_len_q, seq_len_k), dtype=torch.bool), diagonal=1)
+        causal_mask = ~torch.triu(torch.ones((seq_len_q, seq_len_k), dtype=torch.bool, device=Q.device), diagonal=1)
 
         ## apply attention function
         attention_heads = Attention(queries=Q_heads, keys=K_heads, values=V_heads,
@@ -320,7 +320,7 @@ class TransformerBlock(nn.Module):
 
         ## token_positions dim: (batch_size num_heads seq_len)
         seq_len = x.shape[-2]
-        token_positions = rearrange(torch.arange(seq_len), "seq_len -> 1 1 seq_len")
+        token_positions = rearrange(torch.arange(seq_len, device=x.device), "seq_len -> 1 1 seq_len")
 
         ## out_1 dim: (batch_size, seq_len, d_model)
         out_1 = x + self.attn(self.ln1.forward(x), token_positions)

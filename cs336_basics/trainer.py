@@ -348,11 +348,11 @@ if __name__ == "__main__":
 
     # --- 2. Decompress data files if they exist ---
     # The 'gunzip' command decompresses the file and removes the .gz original
-    for gz_file in [train_npy_file + ".gz", valid_npy_file + ".gz"]:
-        if not os.path.exists(gz_file.replace(".gz", "")) and os.path.exists(gz_file):
-            print(f"Decompressing {gz_file}...")
-            # We use subprocess to call the system's gunzip command
-            subprocess.run(["gunzip", gz_file])
+    # for gz_file in [train_npy_file + ".gz", valid_npy_file + ".gz"]:
+    #     if not os.path.exists(gz_file.replace(".gz", "")) and os.path.exists(gz_file):
+    #         print(f"Decompressing {gz_file}...")
+    #         # We use subprocess to call the system's gunzip command
+    #         subprocess.run(["gunzip", gz_file])
 
     # --- 3. If data is still missing, generate it from scratch ---
     # This block will only run on the very first execution
