@@ -6,6 +6,7 @@ import os
 import json
 import shutil
 import time
+import subprocess
 
 from cs336_basics.model import TransformerLM
 from cs336_basics.optimizer import AdamW, learning_rate_cosine_schedule
@@ -131,8 +132,8 @@ class trainer():
     def train(self):
         
         model = self.model
-        self.train_data = np.load(self.train_data_path, mmap_mode='r')
-        self.valid_data = np.load(self.valid_data_path, mmap_mode='r')
+        self.train_data = np.memmap(self.train_data_path, dtype=np.uint16, mode='r')
+        self.valid_data = np.memmap(self.valid_data_path, dtype=np.uint16, mode='r')
 
         # Initialize optimizer ONCE before the loop
         optimizer = AdamW(model.parameters(), 
@@ -333,61 +334,71 @@ def load_tokenizer_data(vocab_path, merges_path):
 
     return vocab, merges
 
+
 if __name__ == "__main__":
 
-    # --- 1. load dataset from huggingface
-    repo_id = "roneneldan/TinyStories"
-    data_files = {
-        "train": "TinyStoriesV2-GPT4-train.txt",
-        "validation": "TinyStoriesV2-GPT4-valid.txt",
-    }
-    all_datasets = load_dataset(repo_id, data_files=data_files)
-    # The training function needs the raw text file, which datasets caches.
-    train_text_path = all_datasets['train'].cache_files[0]['filename']
-
-    # --- 2. setting config
+    # --- 1. Define constants and file paths ---
     VOCAB_SIZE = 10000
     SPECIAL_TOKENS = ["<|endoftext|>"]
-
-    # --- 3. trian and get the vocab
     VOCAB_PATH = "tinystories_vocab.json"
     MERGES_PATH = "tinystories_merges.json"
 
-    # --- 3.1. Train or Load the Tokenizer ---
-    if not (os.path.exists(VOCAB_PATH) and os.path.exists(MERGES_PATH)):
-        print("Tokenizer files not found. Starting BPE training...")
-        # Path to the raw text file for training
-        train_text_path = all_datasets['train'].cache_files[0]['filename']
-        
-        vocab, merges = train_bpe_tokenizer(
-            input_path=train_text_path, 
-            vocab_size=VOCAB_SIZE,
-            special_tokens=SPECIAL_TOKENS,
-            num_processes = 16,
-        )
-        save_tokenizer_data(vocab, merges, VOCAB_PATH, MERGES_PATH)
-    else:
-        print("Loading existing tokenizer files...")
-        vocab, merges = load_tokenizer_data(VOCAB_PATH, MERGES_PATH)
-
-    tokenizer = Tokenizer(vocab, merges, SPECIAL_TOKENS)
-
-    # --- 5. Run the processing for both splits ---
     train_npy_file = "tinystories_train.npy"
-    process_and_save_dataset(all_datasets['train'], train_npy_file, tokenizer)
-
     valid_npy_file = "tinystories_valid.npy"
-    process_and_save_dataset(all_datasets['validation'], valid_npy_file, tokenizer)
 
-    ## model training happens here 
-    run_version = "test_run_20250807"
+    # --- 2. Decompress data files if they exist ---
+    # The 'gunzip' command decompresses the file and removes the .gz original
+    for gz_file in [train_npy_file + ".gz", valid_npy_file + ".gz"]:
+        if not os.path.exists(gz_file.replace(".gz", "")) and os.path.exists(gz_file):
+            print(f"Decompressing {gz_file}...")
+            # We use subprocess to call the system's gunzip command
+            subprocess.run(["gunzip", gz_file])
+
+    # --- 3. If data is still missing, generate it from scratch ---
+    # This block will only run on the very first execution
+    if not os.path.exists(train_npy_file):
+        print("Tokenized data not found. Starting one-time data processing...")
+
+        # Load source dataset from Hugging Face
+        repo_id = "roneneldan/TinyStories"
+        data_files = {
+            "train": "TinyStoriesV2-GPT4-train.txt",
+            "validation": "TinyStoriesV2-GPT4-valid.txt",
+        }
+        all_datasets = load_dataset(repo_id, data_files=data_files)
+
+        # Train or load the BPE tokenizer
+        if not (os.path.exists(VOCAB_PATH) and os.path.exists(MERGES_PATH)):
+            print("Training BPE tokenizer on the validation set...")
+            validation_text_path = all_datasets['validation'].cache_files[0]['filename']
+            vocab, merges = train_bpe_tokenizer(
+                input_path=validation_text_path,
+                vocab_size=VOCAB_SIZE,
+                special_tokens=SPECIAL_TOKENS,
+                num_processes=16,
+            )
+            save_tokenizer_data(vocab, merges, VOCAB_PATH, MERGES_PATH)
+        else:
+            print("Loading existing tokenizer files...")
+            vocab, merges = load_tokenizer_data(VOCAB_PATH, MERGES_PATH)
+
+        # Create and apply tokenizer instance
+        tokenizer = Tokenizer(vocab, merges, SPECIAL_TOKENS)
+
+        # Process and save the datasets to .npy files
+        process_and_save_dataset(all_datasets['train'], train_npy_file, tokenizer)
+        process_and_save_dataset(all_datasets['validation'], valid_npy_file, tokenizer)
+
+    # --- 4. Start the model training ---
+    print("Data is ready. Starting model training...")
+    run_version = "test_run_20250810"
     local_result_path = f"/workspace/train/{run_version}"
     train_model(
-        config_path = "model_base_config.json", 
-        train_data_path = train_npy_file, 
-        valid_data_path = valid_npy_file, 
-        result_path = local_result_path, 
-        overwrite = True, 
+        config_path="model_base_config.json",
+        train_data_path=train_npy_file,
+        valid_data_path=valid_npy_file,
+        result_path=local_result_path,
+        overwrite=True,
         seed=101
     )
 
