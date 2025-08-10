@@ -410,7 +410,7 @@ if __name__ == "__main__":
     # --- 4. Start the model training ---
     print("Data is ready. Starting model training...")
     run_version = "test_run_20250810"
-    local_result_path = f"/workspace/train/{run_version}"
+    local_result_path = f"./train/{run_version}"
     train_model(
         config_path="model_base_config.json",
         train_data_path=train_npy_file,
