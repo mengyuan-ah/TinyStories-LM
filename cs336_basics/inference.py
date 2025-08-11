@@ -42,33 +42,40 @@ class inference_decoder():
 
             ## get next token scores
             with torch.no_grad():
+                # (batch_size, sequence_length, vocab_size)
+                # output are logits: a tensor of raw scores.
+                # get the last token score of all vocab.
                 out_scores = self.model(encode_ids)[0, -1, :]
-            # print(out_scores.shape)
+
+            # perform the softmax on last dim.
             out_proba = softmax(out_scores/self.temperature, dim=-1)
             sorted_proba, indices = torch.sort(out_proba, descending=True)
+            # nucleus: find the smallest set of prob that sum to threshold.
+            # cumsum: cumulative sum. produce a list of cumsum -> top p.
             sorted_proba_cumsum = torch.cumsum(sorted_proba, dim=0)
 
             ## renomalize top-p candidiates
             if self.proba_trunc < 1.:
+                # `sorted_proba_cumsum >= self.proba_trunc` produce a boolean array.
+                # find the cutoff of the min idx.
                 trunc_ind = torch.argwhere(sorted_proba_cumsum >= self.proba_trunc).min().item()
                 sorted_proba_cumsum = sorted_proba_cumsum[:trunc_ind+1]
                 indices = indices[:trunc_ind+1]
                 sorted_proba_cumsum /= sorted_proba_cumsum.max()
-            # print(sorted_proba_cumsum)
 
             ## sample from the probability distribution
-            random_number = torch.rand(1)
+            random_number = torch.rand(1) # (0, 1)
             sample_ind = torch.argwhere(random_number < sorted_proba_cumsum).min().item()
             sample_token = indices[sample_ind]
-            # print(sample_token)
 
-            count_tokens_generated += 1            
+            count_tokens_generated += 1
+            # append last predict to encode and use it for next round of prediction.
             encode_ids = torch.cat((encode_ids, torch.tensor([[sample_token]])), dim=-1)
-            # print(encode_ids.shape)
 
             if sample_token == self.end_token_id:
                 break
-            
+
+        # numpy() is a convention to moving data out of PyTorch framework.
         token_list = encode_ids.numpy().tolist()[0]
         output_text = self.tokenizer.decode(token_list[-count_tokens_generated:])
         return output_text
@@ -84,8 +91,13 @@ def load_model(model_args, model_state_dict):
         num_heads = model_args["num_heads"], 
         d_ff = model_args["d_ff"], 
         rope_theta = model_args["rope_theta"], 
-    )#.to(device)
+    )
+    # should be okay to calculate on CPU since this is a small model.
     model_lm.load_state_dict(model_state_dict)
+
+    # switch to evaluation mode, produce consistent and deterministic output.
+    # eval will change some layer (i.e. disable dropout)
+    # counterpart to model.train().
     model_lm.eval()
     print("Model loaded.")
     return model_lm
@@ -94,7 +106,7 @@ def load_model(model_args, model_state_dict):
 if __name__ == "__main__":
 
     ## tokenizer setup
-    bpe_train_path = "/home/ec2-user/bpe-tokenizer/"
+    bpe_train_path = "./"
     tokenizer_bpe = tokenizer.from_files(
         vocab_filepath=f'{bpe_train_path}vocab.json', 
         merges_filepath=f'{bpe_train_path}merges.txt', 
