@@ -40,19 +40,14 @@ class AdamW(torch.optim.Optimizer):
                 second_moment = state.get("second_moment", 0.)
                 grad = p.grad.data
 
-                # update first moment estimate
                 first_moment = beta1 * first_moment + (1 - beta1) * grad
                 second_moment = beta2 * second_moment + (1 - beta2) * (grad**2)
 
-                # adjusted learning rate
                 lr_adj = lr * math.sqrt(1-beta2**t) / (1-beta1**t)
 
-                # update parameter
                 p.data -= lr_adj * first_moment / (torch.sqrt(second_moment) + eps)
-                # count on weight decay
                 p.data -= lr * weight_decay * p.data
 
-                # update state
                 state["t"] = t + 1
                 state["first_moment"] = first_moment
                 state["second_moment"] = second_moment
@@ -85,17 +80,13 @@ def gradient_clipping(params: Iterable[torch.nn.Parameter], max_l2_norm: float, 
         max_l2_norm, float
     """
 
-    # get total l2 norm
-    # make 0 a float explicitly instead of integer.
     l2_norm = 0.
     for p in params:
         if p.grad is None:
             continue
-        # compute squared L2 norm of p.grad and adds it to the total.
         l2_norm += (torch.linalg.vector_norm(p.grad, ord=2).item()) ** 2
     l2_norm = math.sqrt(l2_norm)
 
-    # no clipping
     if l2_norm <= max_l2_norm:
         return
     

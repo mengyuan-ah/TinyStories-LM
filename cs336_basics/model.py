@@ -6,9 +6,6 @@ from typing import Union
 
 
 class Linear(nn.Module):
-    """
-    Linear transformation module
-    """
 
     def __init__(self, in_features, out_features, device=None, dtype=None):
         """
@@ -18,9 +15,7 @@ class Linear(nn.Module):
         dtype: torch.dtype | None = None, Data type of the parameters
         """
         super().__init__()
-        # out then in because test weight expected.
         self.weight = nn.Parameter(torch.empty((out_features, in_features), dtype=dtype))
-        # commonly used initialization method for linear layers
         std = math.sqrt(2 / (in_features + out_features))
         # values outside of [-3 * std, 3 * std] are truncated
         # base distribution is normal distribution
@@ -30,16 +25,11 @@ class Linear(nn.Module):
             self.weight = self.weight.to(device)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        # equivalent to x @ self.weight.T
         output = einsum(x, self.weight, "... d_in, d_out d_in -> ... d_out")
         return output
 
 
 class Embedding(nn.Module):
-    """
-    embedding layer that maps integer token IDs into a vector space of dimension
-    """
-
     def __init__(self, num_embeddings, embedding_dim, device=None, dtype=None):
         """
         num_embeddings: int, Size of the vocabulary
@@ -77,10 +67,6 @@ class rmsnorm(nn.Module):
             self.weight = self.weight.to(device)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        """
-        Process an input tensor of shape (batch_size, sequence_length, d_model) and return a tensor of the same shape.
-        """
-
         ## upcast the input to torch.float32 before performing the normalization, to prevent overflow
         ## later downcast to the original dtype
         in_dtype = x.dtype
@@ -251,12 +237,10 @@ class MultiHeadSelfAttention(nn.Module):
         token_positions: torch.Tensor
         """
 
-        ## compute the key, value, and query projections
         Q = self.q_proj.forward(x)
         K = self.k_proj.forward(x)
         V = self.v_proj.forward(x)
 
-        ## rearrange to separate num_heads
         Q_heads = rearrange(Q, "... seq_len (num_heads d_k) -> ... num_heads seq_len d_k", num_heads=self.num_heads,
                             d_k=self.d_k)
         K_heads = rearrange(K, "... seq_len (num_heads d_k) -> ... num_heads seq_len d_k", num_heads=self.num_heads,
@@ -264,12 +248,10 @@ class MultiHeadSelfAttention(nn.Module):
         V_heads = rearrange(V, "... seq_len (num_heads d_v) -> ... num_heads seq_len d_v", num_heads=self.num_heads,
                             d_v=self.d_v)
 
-        ## apply rotary positional embedding to query and key vectors
         if self.positional_embedding_layer is not None:
             Q_heads = self.positional_embedding_layer(x=Q_heads, token_positions=token_positions)
             K_heads = self.positional_embedding_layer(x=K_heads, token_positions=token_positions)
 
-        ## create causal mask
         seq_len_q = Q.shape[-2]
         seq_len_k = K.shape[-2]
         # torch.ones creates a True matrix
@@ -278,12 +260,10 @@ class MultiHeadSelfAttention(nn.Module):
         # ~ bitwise not so bottom part matrix are True for masking.
         causal_mask = ~torch.triu(torch.ones((seq_len_q, seq_len_k), dtype=torch.bool, device=Q.device), diagonal=1)
 
-        ## apply attention function
         attention_heads = Attention(queries=Q_heads, keys=K_heads, values=V_heads,
-                                    mask=causal_mask)  # (... num_heads, seq_len, d_v)
+                                    mask=causal_mask)
         attention = rearrange(attention_heads, "... num_heads seq_len d_v -> ... seq_len (num_heads d_v)")
 
-        ## final output
         output = self.output_proj(attention)
 
         return output
@@ -355,10 +335,8 @@ class TransformerLM(nn.Module):
         self.ln_final = rmsnorm(d_model=d_model)
         self.lm_head = Linear(in_features=d_model, out_features=vocab_size)
 
-        # Pytorch container that allows to chain multiple layers together
         self.layers = nn.Sequential()
         for i in range(num_layers):
-            # f{i} is the name of the module
             self.layers.add_module(f"{i}", TransformerBlock(d_model, num_heads, d_ff, positional_embedding_layer=rope))
 
     def forward(self, x: torch.Tensor):

@@ -20,7 +20,6 @@ def find_chunk_boundaries(
         "Must represent special token as a bytestring"
     )
 
-    # Get total file size in bytes
     file.seek(0, os.SEEK_END)
     file_size = file.tell()
     file.seek(0)
@@ -36,23 +35,20 @@ def find_chunk_boundaries(
 
     for bi in range(1, len(chunk_boundaries) - 1):
         initial_position = chunk_boundaries[bi]
-        file.seek(initial_position)  # Start at boundary guess
+        file.seek(initial_position)
         while True:
-            mini_chunk = file.read(mini_chunk_size)  # Read a mini chunk
+            mini_chunk = file.read(mini_chunk_size)
 
-            # If EOF, this boundary should be at the end of the file
             if mini_chunk == b"":
                 chunk_boundaries[bi] = file_size
                 break
 
-            # Find the special token in the mini chunk
             found_at = mini_chunk.find(split_special_token)
             if found_at != -1:
                 chunk_boundaries[bi] = initial_position + found_at
                 break
             initial_position += mini_chunk_size
 
-    # Make sure all boundaries are unique, but might be fewer than desired_num_chunks
     return sorted(set(chunk_boundaries))
 def pretokenize_chunk(start, end, input_path, special_tokens):
     freq = {}
@@ -61,7 +57,6 @@ def pretokenize_chunk(start, end, input_path, special_tokens):
         f.seek(start)
         chunk = f.read(end - start).decode("utf-8", errors="ignore")
 
-        # Run pre-tokenization on your chunk and store the counts for each pre-token
         text_splits = re.split("|".join([token.replace("|", "\\|") for token in special_tokens]), chunk)
         for text_i in text_splits:
             for s in re.finditer(PAT, text_i):
@@ -77,20 +72,16 @@ def train_bpe_tokenizer(
     num_processes: int=8
     ):    
 
-    ### initialize vocabulary
     vocab = {i: x.encode("utf-8") for i, x in enumerate(special_tokens)}
     vocab.update({i+len(special_tokens): bytes([i]) for i in range(256)})
     next_id = len(vocab)
     print("Initial vocabulary size", next_id)
 
-    ### pre tokenization
-    #### multiprocessing
     with open(input_path, "rb") as f:
         boundaries = find_chunk_boundaries(
             f, num_processes*100, "<|endoftext|>".encode("utf-8"))
 
     pool = multiprocessing.Pool(num_processes)
-    # async_apply enable concurrent execution.
     tasks = [pool.apply_async(pretokenize_chunk, args=(start, end, input_path, special_tokens)) for start, end in zip(boundaries[:-1], boundaries[1:])]
     cnt_freq = collections.defaultdict(int)
     for p in tasks:
@@ -99,14 +90,11 @@ def train_bpe_tokenizer(
             cnt_freq[s] += freq_chunk[s]
     print("Pre-tokenization finished.")
 
-    ### count frequency of every successive pair of bytes
-    # relationship between pair -> word -> [index in word]
-    # and store byte_pair cnt
     cnt_bytes_pairs = collections.defaultdict(int)
     appear_bytes_pairs = {}
     for s, freq in cnt_freq.items():
         if len(s) == 1:
-            continue # nothing to merge
+            continue
         bytes_pair_to_index = collections.defaultdict(list)
         for i in range(len(s)-1):
             bytes_pair = (s[i], s[i+1])
@@ -116,7 +104,6 @@ def train_bpe_tokenizer(
             # it doesn't really necessary to have the bytes_pair_to_index[bytes_pair] dict. Just bytes_pair -> list of words is enough.
             appear_bytes_pairs[bytes_pair] = {**appear_bytes_pairs.get(bytes_pair, {}), **{s: bytes_pair_to_index[bytes_pair]}}
 
-    ### merge
     merges = []
 
     while next_id < vocab_size:
@@ -124,7 +111,6 @@ def train_bpe_tokenizer(
         if len(cnt_bytes_pairs) == 0:
             break
 
-        ### find the pair with largest frequency
         merged_pair = max(cnt_bytes_pairs, key=lambda k: (cnt_bytes_pairs[k], k))
         if cnt_bytes_pairs[merged_pair] <= 0:
             break
@@ -134,7 +120,6 @@ def train_bpe_tokenizer(
 
         bytes_to_be_merged = appear_bytes_pairs[merged_pair].copy()
         for s in bytes_to_be_merged:
-            ### update word-cnt_freq dict
             i = 0
             s_new = []
             while i < len(s) - 1:
@@ -149,9 +134,7 @@ def train_bpe_tokenizer(
             s_new = tuple(s_new)
 
             cnt_freq[s_new] += cnt_freq[s]
-            
-            ### update pair-appearance/cnt_freq dict
-            # delete all pairs in `s`
+
             for i in range(len(s)-1):
                 bytes_pair = (s[i], s[i+1])
                 if s in appear_bytes_pairs[bytes_pair]:

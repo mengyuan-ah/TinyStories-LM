@@ -24,7 +24,6 @@ class tokenizer():
                 if special_token.encode("utf-8") not in vocab.values():
                     self.vocab[vocab_size] = special_token.encode("utf-8")
                     vocab_size += 1
-        # mapping bytes to id
         self._bytes_to_id_dict = {v: k for k, v in self.vocab.items()}
 
         # caching, hopefully we can improve performance.
@@ -36,7 +35,6 @@ class tokenizer():
         Class method that constructs and return a Tokenizer from a serialized vocabulary and list of merges
         (in the same format that your BPE training code output) and (optionally) a list of special tokens.
         """
-        ## read merges
         with open(merges_filepath, 'r') as f:
             merges_lines = f.readlines()
         merges = []
@@ -44,7 +42,6 @@ class tokenizer():
             merge_pair = ast.literal_eval(line.rstrip("\n"))
             merges.append(merge_pair)
 
-        ## read vocab
         with open(vocab_filepath) as f:
             vocab_read = json.load(f)
         vocab = {int(vocab_index): ast.literal_eval(vocab_item) for vocab_index, vocab_item in vocab_read.items()}
@@ -55,7 +52,6 @@ class tokenizer():
 
     def _split_by_speical_tokens(self, text: str) -> list[str]:
 
-        ## handle special tokens here
         if len(self.special_tokens) > 0:
             special_tokens_reorder = sorted(self.special_tokens, key=len, reverse=True)
             special_token_pat = "(" + "|".join([token.replace("|", "\\|") for token in special_tokens_reorder]) + ")"
@@ -88,7 +84,7 @@ class tokenizer():
 
             curr = tuple(new)
 
-            if len(curr) == 1:  ## nothing left to merge
+            if len(curr) == 1:
                 break
 
         # Step 2: Before returning, store the final result in the cache for future use.
@@ -110,7 +106,7 @@ class tokenizer():
                 encode_ids.append(self._bytes_to_id_dict.get(text_i.encode("utf-8")))
             else:
                 # for each pre-token, applied the merge until no further merge exist.
-                for s in re.finditer(PAT, text_i):  ## pre-token
+                for s in re.finditer(PAT, text_i):
                     # pre_token = b'hello'
                     pre_token = s.group(0).encode("utf-8")
                     merged_pre_token = self._apply_merges_to_pre_token(pre_token)
